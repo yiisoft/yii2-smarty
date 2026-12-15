@@ -11,8 +11,6 @@
 This extension provides a `ViewRender` that would allow you to use [Smarty](https://www.smarty.net/) view template engine
 with [Yii framework 2.0](https://www.yiiframework.com).
 
-For license information check the [LICENSE](LICENSE.md)-file.
-
 Documentation is at [docs/guide/README.md](docs/guide/README.md).
 
 [![Latest Stable Version](https://img.shields.io/packagist/v/yiisoft/yii2-smarty.svg?style=for-the-badge&label=Stable&logo=packagist)](https://packagist.org/packages/yiisoft/yii2-smarty)
@@ -67,6 +65,14 @@ return [
     ],
 ];
 ```
+
+## Security
+
+[![Zizmor](https://img.shields.io/github/actions/workflow/status/yiisoft/yii2-smarty/zizmor.yml?style=for-the-badge&label=Zizmor&logo=github)](https://github.com/yiisoft/yii2-smarty/actions/workflows/zizmor.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/yiisoft/yii2-smarty/badge?style=for-the-badge)](https://scorecard.dev/viewer/?uri=github.com/yiisoft/yii2-smarty)
+
+GitHub Actions workflows are analyzed by [zizmor](https://github.com/yiisoft/yii2-smarty/actions/workflows/zizmor.yml) for supply-chain vulnerabilities and workflow misconfigurations.
+Supply-chain security is tracked via the [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/yiisoft/yii2-smarty), which evaluates security practices across the repository.
 
 ## Support the project
 
