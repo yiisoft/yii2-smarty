@@ -1,7 +1,12 @@
 Yii Framework 2 smarty extension Change Log
 ===========================================
 
-3.0.0 under development
+2.2.0 under development
+------------------------
+
+
+
+2.1.0 December 15, 2026
 ------------------------
 
 - Enh #60: Applying Yii2 coding standards (@s1lver)
