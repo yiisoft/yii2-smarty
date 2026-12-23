@@ -6,11 +6,15 @@
  * @license https://www.yiiframework.com/license/
  */
 
+declare(strict_types=1);
+
 namespace yii\smarty;
 
 use Yii;
-use Smarty;
-use yii\web\View;
+use Smarty\Extension\BCPluginsAdapter;
+use Smarty\Smarty;
+use Smarty\Template;
+use yii\base\View;
 use yii\base\Widget;
 use yii\base\ViewRenderer as BaseViewRenderer;
 use yii\base\InvalidConfigException;
@@ -28,48 +32,49 @@ class ViewRenderer extends BaseViewRenderer
     /**
      * @var string the directory or path alias pointing to where Smarty cache will be stored.
      */
-    public $cachePath = '@runtime/Smarty/cache';
+    public string $cachePath = '@runtime/Smarty/cache';
     /**
      * @var string the directory or path alias pointing to where Smarty compiled templates will be stored.
      */
-    public $compilePath = '@runtime/Smarty/compile';
+    public string $compilePath = '@runtime/Smarty/compile';
     /**
-     * @var array Add additional directories to Smarty's search path for plugins.
+     * @var list<string> Add additional directories to Smarty's search path for plugins.
      */
-    public $pluginDirs = [];
+    public array $pluginDirs = [];
     /**
-     * @var array Class imports similar to the use tag
+     * @var array<string, string> Class imports similar to the use tag
      */
-    public $imports = [];
+    public array $imports = [];
     /**
-     * @var array Widget declarations
+     * @var array{functions?: array<string, class-string<Widget>>, blocks?: array<string, class-string<Widget>>} Widget declarations
      */
-    public $widgets = ['functions' => [], 'blocks' => []];
+    public array $widgets = ['functions' => [], 'blocks' => []];
     /**
-     * @var array additional Smarty options
+     * @var array<string, mixed> additional Smarty options
      * @see https://www.smarty.net/docs/en/api.variables.tpl
      */
-    public $options = [];
+    public array $options = [];
     /**
      * @var string extension class name
      */
-    public $extensionClass = '\yii\smarty\Extension';
+    public string $extensionClass = Extension::class;
     /**
-     * @var string The Smarty class
+     * @var class-string<Smarty> The Smarty class
      * @since 2.0.7
      */
-    public $smartyClass = '\Smarty';
+    public string $smartyClass = Smarty::class;
 
     /**
      * @var Smarty The Smarty object used for rendering
      */
-    protected $smarty;
+    protected Smarty $smarty;
 
 
     /**
      * Instantiates and configures the Smarty object.
      */
-    public function init()
+    #[\Override]
+    public function init(): void
     {
         $this->smarty = new $this->smartyClass();
 
@@ -77,43 +82,53 @@ class ViewRenderer extends BaseViewRenderer
         $this->smarty->setCacheDir(Yii::getAlias($this->cachePath));
 
         foreach ($this->options as $key => $value) {
-            $this->smarty->$key = $value;
+            $setter = 'set' . str_replace('_', '', $key);
+            if (is_callable([$this->smarty, $setter])) {
+                $this->smarty->$setter($value);
+            } elseif (array_key_exists($key, get_object_vars($this->smarty))) {
+                $this->smarty->$key = $value;
+            } else {
+                throw new InvalidConfigException("Unknown Smarty option: $key");
+            }
         }
 
         $this->smarty->addTemplateDir([
-            dirname(Yii::$app->getView()->getViewFile()),
-            Yii::$app->getViewPath(),
+            $this->viewDirectory(),
+            $this->application()->getViewPath(),
         ]);
 
         // Add additional plugin dirs from configuration array, apply Yii's dir convention
-        foreach ($this->pluginDirs as &$dir) {
-            $dir = $this->resolveTemplateDir($dir);
+        $plugins = new BCPluginsAdapter($this->smarty);
+        foreach ($this->pluginDirs as $key => $dir) {
+            $this->pluginDirs[$key] = $this->resolveTemplateDir($dir);
+            $plugins->loadPluginsFromDir(rtrim($this->pluginDirs[$key], '/\\') . DIRECTORY_SEPARATOR);
         }
-        $this->smarty->addPluginsDir($this->pluginDirs);
 
-        if (isset($this->imports)) {
-            foreach (($this->imports) as $tag => $class) {
-                $this->smarty->registerClass($tag, $class);
-            }
+        foreach ($this->imports as $tag => $class) {
+            $this->smarty->registerClass($tag, $class);
         }
-        // Register block widgets specified in configuration array
-        if (isset($this->widgets['blocks'])) {
-            foreach (($this->widgets['blocks']) as $tag => $class) {
-                $this->smarty->registerPlugin('block', $tag, [$this, '_widget_block__' . $tag]);
-                $this->smarty->registerClass($tag, $class);
-            }
-        }
-        // Register function widgets specified in configuration array
-        if (isset($this->widgets['functions'])) {
-            foreach (($this->widgets['functions']) as $tag => $class) {
-                $this->smarty->registerPlugin('function', $tag, [$this, '_widget_function__' . $tag]);
-                $this->smarty->registerClass($tag, $class);
+        foreach (['block', 'function'] as $type) {
+            foreach ($this->widgets[$type . 's'] ?? [] as $tag => $class) {
+                self::registerWidget($this->smarty, $type, $tag, $class);
             }
         }
 
         new $this->extensionClass($this, $this->smarty);
 
-        $this->smarty->default_template_handler_func = [$this, 'aliasHandler'];
+        $this->smarty->registerDefaultTemplateHandler([$this, 'aliasHandler']);
+    }
+
+    private function application(): \yii\base\Application
+    {
+        return Yii::$app ?? throw new InvalidConfigException('Smarty requires a Yii application.');
+    }
+
+    private function viewDirectory(): string
+    {
+        $app = $this->application();
+        $file = $app->getView()->getViewFile();
+
+        return is_string($file) ? dirname($file) : $app->getViewPath();
     }
 
     /**
@@ -123,122 +138,73 @@ class ViewRenderer extends BaseViewRenderer
      * @param string $dir directory name to be resolved
      * @return string the resolved directory name
      */
-    protected function resolveTemplateDir($dir)
+    protected function resolveTemplateDir(string $dir): string
     {
-        if (strncmp($dir, '@', 1) === 0) {
+        if (str_starts_with($dir, '@')) {
             // e.g. "@app/views/dir"
             $dir = Yii::getAlias($dir);
-        } elseif (strncmp($dir, '//', 2) === 0) {
+        } elseif (str_starts_with($dir, '//')) {
             // e.g. "//layouts/dir"
-            $dir = Yii::$app->getViewPath() . DIRECTORY_SEPARATOR . ltrim($dir, '/');
-        } elseif (strncmp($dir, '/', 1) === 0) {
+            $dir = $this->application()->getViewPath() . DIRECTORY_SEPARATOR . ltrim($dir, '/');
+        } elseif (str_starts_with($dir, '/')) {
             // e.g. "/site/dir"
-            if (Yii::$app->controller !== null) {
-                $dir = Yii::$app->controller->module->getViewPath() . DIRECTORY_SEPARATOR . ltrim($dir, '/');
-            } else {
-                // No controller, what to do?
+            if ($this->application()->controller !== null) {
+                $dir = $this->application()->controller->module->getViewPath() . DIRECTORY_SEPARATOR . ltrim($dir, '/');
             }
         } else {
             // relative to view file
-            $dir = dirname(Yii::$app->getView()->getViewFile()) . DIRECTORY_SEPARATOR . $dir;
+            $dir = $this->viewDirectory() . DIRECTORY_SEPARATOR . $dir;
         }
 
         return $dir;
     }
 
-    /**
-     * Mechanism to pass a widget's tag name to the callback function.
-     *
-     * Using a magic function call would not be necessary if Smarty would
-     * support closures. Smarty closure support is announced for 3.2,
-     * until its release magic function calls are used to pass the
-     * tag name to the callback.
-     *
-     * @param string $method
-     * @param array $args
-     * @throws InvalidConfigException
-     * @throws \BadMethodCallException
-     * @return string
-     */
-    public function __call($method, $args)
+    /** @param 'block'|'function' $type */
+    public static function registerWidget(Smarty $smarty, string $type, string $alias, string $class): void
     {
-        $methodInfo = explode('__', $method);
-        if (count($methodInfo) === 2) {
-            $alias = $methodInfo[1];
-            if (isset($this->widgets['functions'][$alias])) {
-                if (($methodInfo[0] === '_widget_function') && (count($args) === 2)) {
-                    return $this->widgetFunction($this->widgets['functions'][$alias], $args[0], $args[1]);
-                }
-            } elseif (isset($this->widgets['blocks'][$alias])) {
-                if (($methodInfo[0] === '_widget_block') && (count($args) === 4)) {
-                    return $this->widgetBlock($this->widgets['blocks'][$alias], $args[0], $args[1], $args[2], $args[3]);
-                }
-            } else {
-                throw new InvalidConfigException('Widget "' . $alias . '" not declared.');
+        if (!is_subclass_of($class, Widget::class)) {
+            throw new InvalidConfigException("$class must extend yii\\base\\Widget.");
+        }
+        if ($smarty->getRegisteredPlugin($type, $alias) !== null) {
+            if (($smarty->registered_classes[$alias] ?? null) !== $class) {
+                throw new InvalidConfigException("Smarty $type '$alias' is already registered.");
             }
+            return;
         }
 
-        throw new \BadMethodCallException('Method does not exist: ' . $method);
+        $smarty->registerClass($alias, $class);
+        $callback = $type === 'block'
+            ? static fn (array $params, ?string $content, Template $template) => self::widgetBlock($class, $params, $content, $template)
+            : static function (array $params, Template $template) use ($class): ?string {
+                self::widgetBlock($class, $params, null, $template);
+                return self::widgetBlock($class, $params, '', $template);
+            };
+        $smarty->registerPlugin($type, $alias, $callback);
     }
 
     /**
-     * Smarty plugin callback function to support widget as Smarty blocks.
-     * This function is not called directly by Smarty but through a
-     * magic __call wrapper.
-     *
-     * Example usage is the following:
-     *
-     *    {ActiveForm assign='form' id='login-form'}
-     *        {$form->field($model, 'username')}
-     *        {$form->field($model, 'password')->passwordInput()}
-     *        <div class="form-group">
-     *            <input type="submit" value="Login" class="btn btn-primary" />
-     *        </div>
-     *    {/ActiveForm}
+     * @param class-string<Widget> $class
+     * @param array<string, mixed> $params
      */
-    private function widgetBlock($class, $params, $content, \Smarty_Internal_Template $template, &$repeat)
+    private static function widgetBlock(string $class, array $params, ?string $content, Template $template): ?string
     {
         // Check if this is the opening ($content is null) or closing tag.
         if ($content === null) {
-            $params['class'] = $class;
             // Figure out where to put the result of the widget call, if any
             $assign = ArrayHelper::remove($params, 'assign', false);
             ob_start();
             ob_implicit_flush(false);
-            $widget = Yii::createObject($params);
-            Widget::$stack[] = $widget;
+            $widget = $class::begin($params);
             if ($assign) {
                 $template->assign($assign, $widget);
             }
-        } else {
-            $widget = array_pop(Widget::$stack);
-            echo $content;
-            if ($widget->beforeRun()) { // respect $event->isValid even here
-                $out = $widget->run();
-                $out = $widget->afterRun($out);
-            } else {
-                $out = '';
-            }
-
-            return ob_get_clean() . $out;
+            return null;
         }
-    }
 
-    /**
-     * Smarty plugin callback function to support widgets as Smarty functions.
-     * This function is not called directly by Smarty but through a
-     * magic __call wrapper.
-     *
-     * Example usage is the following:
-     *
-     * {GridView dataProvider=$provider}
-     *
-     */
-    private function widgetFunction($class, $params, \Smarty_Internal_Template $template)
-    {
-        $repeat = false;
-        $this->widgetBlock($class, $params, null, $template, $repeat); // $widget->init(...)
-        return $this->widgetBlock($class, $params, '', $template, $repeat); // $widget->run()
+        echo $content;
+        $class::end();
+
+        return (string) ob_get_clean();
     }
 
     /**
@@ -249,34 +215,31 @@ class ViewRenderer extends BaseViewRenderer
      *
      * @param View $view the view object used for rendering the file.
      * @param string $file the view file.
-     * @param array $params the parameters to be passed to the view file.
+     * @param array<string, mixed> $params the parameters to be passed to the view file.
      * @return string the rendering result
      */
-    public function render($view, $file, $params)
+    #[\Override]
+    public function render($view, $file, $params): string
     {
-        /* @var $template \Smarty_Internal_Template */
-        $template = $this->smarty->createTemplate($file, null, null, empty($params) ? null : $params, false);
+        $template = $this->smarty->createTemplate($file);
+        $template->assign($params);
 
         // Make Yii params available as smarty config variables
-        $template->config_vars = Yii::$app->params;
+        $template->assignConfigVars(['vars' => $this->application()->params]);
 
         $template->assign('app', \Yii::$app);
         $template->assign('this', $view);
 
-        return $template->fetch();
+        $stack = Widget::$stack;
+        try {
+            return $template->fetch();
+        } finally {
+            // A failed template may skip closing tags. Preserve widgets from the parent view.
+            Widget::$stack = $stack;
+        }
     }
 
-    /**
-     * Resolves Yii alias into file path
-     *
-     * @param string $type
-     * @param string $name
-     * @param string $content
-     * @param string $modified
-     * @param Smarty $smarty
-     * @return bool|string path to file or false if it's not found
-     */
-    public function aliasHandler($type, $name, &$content, &$modified, Smarty $smarty)
+    public function aliasHandler(string $type, string $name): string|false
     {
         $file = Yii::getAlias($name);
         return is_file($file) ? $file : false;

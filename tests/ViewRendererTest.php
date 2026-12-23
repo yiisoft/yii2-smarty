@@ -6,176 +6,214 @@
  * @license https://www.yiiframework.com/license/
  */
 
+declare(strict_types=1);
+
 namespace yiiunit\smarty;
 
-use yii\helpers\FileHelper;
-use yii\web\AssetManager;
+use PHPUnit\Framework\Attributes\DataProvider;
+use yii\base\InvalidConfigException;
+use yii\base\Widget;
+use yii\helpers\Html;
+use yii\smarty\ViewRenderer;
+use yii\web\Controller;
 use yii\web\View;
-use Yii;
 use yiiunit\smarty\data\Singer;
+use yiiunit\smarty\widgets\DemoWidget;
 
-/**
- * @group smarty
- */
-class ViewRendererTest extends TestCase
+final class ViewRendererTest extends TestCase
 {
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->mockWebApplication();
-    }
-
-    protected function tearDown(): void
-    {
-        parent::tearDown();
-        FileHelper::removeDirectory(Yii::getAlias('@runtime/assets'));
-        FileHelper::removeDirectory(Yii::getAlias('@runtime/Smarty'));
-    }
-
-    /**
-     * https://github.com/yiisoft/yii2/issues/2265
-     */
     public function testNoParams(): void
     {
-        $view = $this->mockView();
+        $view = $this->view;
         $content = $view->renderFile('@yiiunit/smarty/views/simple.tpl');
 
-        $this->assertEquals('simple view without parameters.', $content);
+        self::assertSame('simple view without parameters.', $content);
     }
 
     public function testRender(): void
     {
-        $view = $this->mockView();
+        $view = $this->view;
         $content = $view->renderFile('@yiiunit/smarty/views/view.tpl', ['param' => 'Hello World!']);
 
-        $this->assertEquals('test view Hello World!.', $content);
+        self::assertSame('test view Hello World!.', $content);
     }
 
     public function testLayoutAssets(): void
     {
-        $view = $this->mockView();
+        $view = $this->view;
         $content = $view->renderFile('@yiiunit/smarty/views/layout.tpl');
 
-        $this->assertEquals(
-            1,
-            preg_match('#<script src="/assets/[0-9a-z]+/jquery\\.js"></script>\s*</body>#', $content),
-            'Content does not contain the jquery js:' . $content
-        );
+        self::assertMatchesRegularExpression('#<script src="/assets/[0-9a-z]+/jquery\\.js"></script>\s*</body>#', $content);
     }
 
     public function testChangeTitle(): void
     {
-        $view = $this->mockView();
+        $view = $this->view;
         $view->title = 'Original title';
 
         $content = $view->renderFile('@yiiunit/smarty/views/changeTitle.tpl');
-        $this->assertTrue(strpos($content, 'New title') !== false, 'New title should be there:' . $content);
-        $this->assertFalse(
-            strpos($content, 'Original title') !== false,
-            'Original title should not be there:' . $content
-        );
+        self::assertStringContainsString('New title', $content);
+        self::assertStringNotContainsString('Original title', $content);
     }
 
     public function testForm(): void
     {
-        $view = $this->mockView();
-        $model = new Singer();
+        $view = $this->view;
+        $model = new Singer(['firstName' => 'Ella']);
         $content = $view->renderFile('@yiiunit/smarty/views/form.tpl', ['model' => $model]);
-        $this->assertEquals(
-            1,
-            preg_match('#<form id="login-form" class="form-horizontal" action="/form-handler" method="post">.*?</form>#s', $content),
-            'Content does not contain form:' . $content
-        );
+        self::assertMatchesRegularExpression('#<form id="login-form" class="form-horizontal" action="/form-handler" method="post">.*?</form>#s', $content);
+        self::assertStringContainsString('name="Singer[firstName]"', $content);
+        self::assertStringContainsString('value="Ella"', $content);
     }
 
-    public function testInheritance(): void
+    #[DataProvider('inheritedTemplates')]
+    public function testInheritance(string $name): void
     {
-        $view = $this->mockView();
-        $content = $view->renderFile('@yiiunit/smarty/views/extends2.tpl');
-        $this->assertTrue(
-            strpos($content, 'Hello, I\'m inheritance test!') !== false,
-            'Hello, I\'m inheritance test! should be there:' . $content
-        );
-        $this->assertTrue(strpos($content, 'extends2 block') !== false, 'extends2 block should be there:' . $content);
-        $this->assertFalse(
-            strpos($content, 'extends1 block') !== false,
-            'extends1 block should not be there:' . $content
-        );
+        $content = $this->view->renderFile("@yiiunit/smarty/views/$name.tpl");
+        self::assertStringContainsString("Hello, I'm inheritance test!", $content);
+        self::assertStringContainsString("$name block", $content);
+        self::assertStringNotContainsString('extends1 block', $content);
+    }
 
-        $content = $view->renderFile('@yiiunit/smarty/views/extends3.tpl');
-        $this->assertTrue(
-            strpos($content, 'Hello, I\'m inheritance test!') !== false,
-            'Hello, I\'m inheritance test! should be there:' . $content
-        );
-        $this->assertTrue(strpos($content, 'extends3 block') !== false, 'extends3 block should be there:' . $content);
-        $this->assertFalse(
-            strpos($content, 'extends1 block') !== false,
-            'extends1 block should not be there:' . $content
-        );
+    /** @return iterable<string, array{string}> */
+    public static function inheritedTemplates(): iterable
+    {
+        yield 'second template' => ['extends2'];
+        yield 'third template' => ['extends3'];
     }
 
     public function testUse(): void
     {
-        $view = $this->mockView();
+        $view = $this->view;
         $content = $view->renderFile('@yiiunit/smarty/views/use.tpl');
-        $this->assertStringContainsString('<form id="', $content);
-        $this->assertStringContainsString('<ul class="', $content);
+        self::assertStringContainsString('<form id="', $content);
+        self::assertStringContainsString('<ul class="', $content);
     }
 
-    /**
-     * @depends testUse
-     */
     public function testInheritedUse(): void
     {
-        $view = $this->mockView();
+        $view = $this->view;
         $content = $view->renderFile('@yiiunit/smarty/views/use.tpl');
-        $view->renderFile('@yiiunit/smarty/views/extended-layout.tpl', ['content' => $content]);
-        $this->assertStringContainsString('<form id="', $content);
-        $this->assertStringContainsString('<ul class="', $content);
+        $layout = $view->renderFile('@yiiunit/smarty/views/extended-layout.tpl', ['content' => $content]);
+        self::assertStringContainsString('<!DOCTYPE html>', $layout);
+        self::assertStringContainsString('<div class="menu">', $layout);
+        self::assertStringContainsString($content, $layout);
     }
 
     /**
      * @see https://github.com/yiisoft/yii2-smarty/issues/23
      */
-    public function testIssue23(): void
+    public function testCompiledWidgetIsRegisteredOnFreshRenderer(): void
     {
-        $view = $this->mockViewCompileOnce();
-        $view->renderFile('@yiiunit/smarty/views/issue23_t1.tpl');
-        $view->renderFile('@yiiunit/smarty/views/issue23_t2.tpl');
+        $first = $this->view->renderFile('@yiiunit/smarty/views/issue23_t1.tpl');
+        $second = $this->view->renderFile('@yiiunit/smarty/views/issue23_t2.tpl');
+        self::assertStringContainsString('form1', $first);
+        self::assertStringContainsString('form2', $second);
+        self::assertStringContainsString('<form id="myid"', $second);
 
-        $view = $this->mockViewCompileOnce();
-        $view->renderFile('@yiiunit/smarty/views/issue23_t2.tpl');
-
-        $this->assertTrue(true, 'no error');
+        $view = new View(['renderers' => ['tpl' => ViewRenderer::class]]);
+        self::assertSame($second, $view->renderFile('@yiiunit/smarty/views/issue23_t2.tpl'));
     }
 
-    public function testSmartyClass(): void
+    public function testCustomSmartyDelimiters(): void
     {
-        if (version_compare(\Smarty::SMARTY_VERSION, '4.0.0', '>=')) {
-            $this->markTestSkipped();
+        $renderer = new ViewRenderer(['smartyClass' => CustomSmarty::class]);
+        self::assertSame('Hello Ella', $renderer->render($this->view, 'string:Hello [[$name]]', ['name' => 'Ella']));
+    }
+
+    public function testConfiguredWidgetsAndImports(): void
+    {
+        $renderer = new ViewRenderer([
+            'widgets' => ['blocks' => ['Box' => DemoWidget::class], 'functions' => ['Item' => DemoWidget::class]],
+            'imports' => ['H' => Html::class],
+        ]);
+        $output = $renderer->render($this->view, 'string:{Box}{H::encode($label)}{Item}{/Box}', ['label' => '<a>']);
+        self::assertSame('&lt;a&gt;testtest', $output);
+    }
+
+    public function testPluginDirectories(): void
+    {
+        $this->app->controller = new Controller('site', $this->app);
+
+        $renderer = new ViewRenderer(['pluginDirs' => ['@app/plugins', '//shared', '/site', 'local']]);
+        self::assertSame([
+            __DIR__ . '/plugins', __DIR__ . '/views/shared', __DIR__ . '/views/site', __DIR__ . '/views/local',
+        ], $renderer->pluginDirs);
+        self::assertSame('ELLA', $renderer->render($this->view, 'string:{$name|shout}', ['name' => 'Ella']));
+    }
+
+    public function testFailedBlockPreservesParentWidget(): void
+    {
+        $renderer = new ViewRenderer(['widgets' => ['blocks' => ['Box' => DemoWidget::class]]]);
+        $parent = DemoWidget::begin(['hidden' => true]);
+        try {
+            $renderer->render($this->view, 'string:{Box}{set layout="reader"}{/Box}', []);
+            self::fail('A layout requires an active controller.');
+        } catch (InvalidConfigException $e) {
+            self::assertStringContainsString('requires a controller', $e->getMessage());
+            self::assertSame([$parent], Widget::$stack);
+        } finally {
+            DemoWidget::end();
         }
-        $view = $this->mockSmartyBCView();
-        $content = $view->renderFile('@yiiunit/smarty/views/bc.tpl');
-        $this->assertTrue(strpos($content, date('Ymd')) !== false, 'A date should be there: ' . $content);
+    }
+
+    public function testStrictConfigVariables(): void
+    {
+        $renderer = new ViewRenderer(['options' => ['error_unassigned' => true]]);
+        $this->expectException(\Smarty\Exception::class);
+        $this->expectExceptionMessage('Undefined variable brand');
+        $renderer->render($this->view, 'string:{#brand#}', []);
+    }
+
+    public function testUnknownOption(): void
+    {
+        $this->expectException(InvalidConfigException::class);
+        $this->expectExceptionMessage('Unknown Smarty option: force_complie');
+        new ViewRenderer(['options' => ['force_complie' => true]]);
+    }
+
+    public function testApplicationParamsAndTemplateOptions(): void
+    {
+        $this->app->params['brand'] = 'Yii';
+        $renderer = new ViewRenderer(['options' => ['escape_html' => true, 'compile_check' => false]]);
+        self::assertSame('Yii &lt;b&gt;', $renderer->render($this->view, 'string:{#brand#} {$name}', ['name' => '<b>']));
+    }
+
+    public function testMissingIncludedTemplate(): void
+    {
+        $this->expectException(\Smarty\Exception::class);
+        $this->expectExceptionMessage('missing.tpl');
+        (new ViewRenderer())->render($this->view, 'string:{include file="@app/views/missing.tpl"}', []);
+    }
+
+    public function testWidgetCannotReplaceUrlPlugin(): void
+    {
+        $this->expectException(InvalidConfigException::class);
+        $this->expectExceptionMessage("Smarty function 'url' is already registered.");
+        (new ViewRenderer())->render(
+            $this->view,
+            'string:{use class="yii\widgets\Menu" type="function" as="url"}',
+            [],
+        );
     }
 
     public function testWidgetDefault(): void
     {
-        $view = $this->mockView();
+        $view = $this->view;
         $content = $view->renderFile('@yiiunit/smarty/views/widget-default.tpl');
-        $this->assertStringContainsString('<div class="widget">test</div>', $content);
+        self::assertStringContainsString('<div class="widget">test</div>', $content);
     }
 
     public function testWidgetHidden(): void
     {
-        $view = $this->mockView();
+        $view = $this->view;
         $content = $view->renderFile('@yiiunit/smarty/views/widget-invalid.tpl');
-        $this->assertStringNotContainsString('<div class="widget">test</div>', $content);
+        self::assertSame('<div class="widget"></div>', trim($content));
     }
 
     public function testRegisterBlocks(): void
     {
-        $view = Yii::$app->view;
+        $view = $this->view;
         $view->renderers['tpl'] = [
             'class' => '\yii\smarty\ViewRenderer',
             'options' => ['force_compile' => true]
@@ -191,69 +229,14 @@ class ViewRendererTest extends TestCase
     }
 </style>', $content);
     }
+}
 
-    /**
-     * @return View
-     */
-    protected function mockView()
+final class CustomSmarty extends \Smarty\Smarty
+{
+    public function __construct()
     {
-        return new View([
-            'renderers' => [
-                'tpl' => [
-                    'class' => 'yii\smarty\ViewRenderer',
-                    'options' => [
-                        'force_compile' => true, // always recompile templates, don't do it in production
-                    ],
-                ],
-            ],
-            'assetManager' => $this->mockAssetManager(),
-        ]);
-    }
-
-    protected function mockSmartyBCView()
-    {
-        return new View([
-            'renderers' => [
-                'tpl' => [
-                    'class' => 'yii\smarty\ViewRenderer',
-                    'smartyClass' => '\SmartyBC',
-                    'options' => [
-                        'force_compile' => true, // always recompile templates, don't do it in production
-                    ],
-                ],
-            ],
-            'assetManager' => $this->mockAssetManager(),
-        ]);
-    }
-
-    /**
-     * @return View
-     */
-    protected function mockViewCompileOnce()
-    {
-        return new View([
-            'renderers' => [
-                'tpl' => [
-                    'class' => 'yii\smarty\ViewRenderer',
-                    'options' => [
-                        'force_compile' => false,
-                    ],
-                ],
-            ],
-            'assetManager' => $this->mockAssetManager(),
-        ]);
-    }
-
-    protected function mockAssetManager()
-    {
-        $assetDir = Yii::getAlias('@runtime/assets');
-        if (!is_dir($assetDir)) {
-            mkdir($assetDir, 0777, true);
-        }
-
-        return new AssetManager([
-            'basePath' => $assetDir,
-            'baseUrl' => '/assets',
-        ]);
+        parent::__construct();
+        $this->setLeftDelimiter('[[');
+        $this->setRightDelimiter(']]');
     }
 }

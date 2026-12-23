@@ -16,7 +16,7 @@ php composer.phar require --prefer-dist yiisoft/yii2-smarty
 または、あなたの `composer.json` ファイルの `require` セクションに、
 
 ```
-"yiisoft/yii2-smarty": "~2.0.0"
+"yiisoft/yii2-smarty": "~3.0.0"
 ```
 
 を追加してください。

@@ -11,8 +11,6 @@
 This extension provides a `ViewRender` that would allow you to use [Smarty](https://www.smarty.net/) view template engine
 with [Yii framework 2.0](https://www.yiiframework.com).
 
-Documentation is at [docs/guide/README.md](docs/guide/README.md).
-
 [![Latest Stable Version](https://img.shields.io/packagist/v/yiisoft/yii2-smarty.svg?style=for-the-badge&label=Stable&logo=packagist)](https://packagist.org/packages/yiisoft/yii2-smarty)
 [![Total Downloads](https://img.shields.io/packagist/dt/yiisoft/yii2-smarty.svg?style=for-the-badge&label=Downloads)](https://packagist.org/packages/yiisoft/yii2-smarty)
 [![build](https://img.shields.io/github/actions/workflow/status/yiisoft/yii2-smarty/build.yml?style=for-the-badge&logo=github&label=Build)](https://github.com/yiisoft/yii2-smarty/actions?query=workflow%3Abuild)
@@ -24,8 +22,7 @@ Installation
 ------------
 
 > [!IMPORTANT]
-> - The minimum required [PHP](https://www.php.net/) version is PHP `7.4`.
-> - It works best with PHP `8`.
+> - The minimum required [PHP](https://www.php.net/) version is PHP `8.3`.
 
 The preferred way to install this extension is through [composer](https://getcomposer.org/download/).
 
@@ -38,7 +35,7 @@ php composer.phar require --prefer-dist yiisoft/yii2-smarty
 or add
 
 ```json
-"yiisoft/yii2-smarty": "~2.0.0"
+"yiisoft/yii2-smarty": "^3.0"
 ```
 
 to the require section of your composer.json.
@@ -65,6 +62,10 @@ return [
     ],
 ];
 ```
+
+## Documentation
+
+- [the guide](docs/guide/README.md)
 
 ## Security
 
