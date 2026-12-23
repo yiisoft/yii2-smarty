@@ -1,9 +1,13 @@
 Yii Framework 2 smarty extension Change Log
 ===========================================
 
-2.2.0 under development
+3.0.0 under development
 ------------------------
 
+- Bug #71: Restore the parent widget stack when rendering a Smarty block fails (@s1lver)
+- Enh #71: Require Smarty 5.9.0 or later in the 5.x series. Clear compiled templates when upgrading from Smarty 4 (@s1lver)
+- Enh #71: Raise the minimum PHP version to 8.3, and fix PHPStan level 8 errors (@s1lver)
+- Enh #71: Raise the minimum required Yii version from 2.0.54 to 2.0.56 (@s1lver)
 
 
 2.1.0 December 15, 2026

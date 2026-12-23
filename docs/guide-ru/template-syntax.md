@@ -55,7 +55,7 @@
 обычных виджетов можно использовать функцию следующим образом:
 
 ```smarty
-{use class='@yii\grid\GridView' type='function'}
+{use class='yii\grid\GridView' type='function'}
 {GridView dataProvider=$provider}
 ```
 

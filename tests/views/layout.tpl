@@ -10,7 +10,7 @@
 </head>
 <body>
 {$this->beginBody()}
-    body
+    {$content|default:"body"}
 {$this->endBody()}
 </body>
 {$this->endPage()}

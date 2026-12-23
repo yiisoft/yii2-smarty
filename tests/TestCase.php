@@ -6,10 +6,14 @@
  * @license https://www.yiiframework.com/license/
  */
 
+declare(strict_types=1);
+
 namespace yiiunit\smarty;
 
 use yii\di\Container;
-use yii\helpers\ArrayHelper;
+use yii\helpers\FileHelper;
+use yii\web\View;
+use yii\smarty\ViewRenderer;
 use Yii;
 use yii\web\Application;
 
@@ -18,24 +22,14 @@ use yii\web\Application;
  */
 abstract class TestCase extends \PHPUnit\Framework\TestCase
 {
-    /**
-     * Clean up after test.
-     * By default the application created with [[mockApplication]] will be destroyed.
-     */
-    protected function tearDown(): void
-    {
-        parent::tearDown();
-        $this->destroyApplication();
-    }
+    protected Application $app;
+    protected View $view;
 
-    /**
-     * @param array $config
-     * @param string $appClass
-     * @return Application
-     */
-    protected function mockWebApplication($config = [], $appClass = '\yii\web\Application')
+    #[\Override]
+    protected function setUp(): void
     {
-        new $appClass(ArrayHelper::merge([
+        parent::setUp();
+        $this->app = new Application([
             'id' => 'testapp',
             'basePath' => __DIR__,
             'vendorPath' => dirname(__DIR__) . '/vendor',
@@ -44,28 +38,34 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase
                 '@npm'   => '@vendor/npm-asset',
             ],
             'components' => [
+                'assetManager' => ['basePath' => '@runtime/assets', 'baseUrl' => '/assets'],
                 'request' => [
                     'cookieValidationKey' => 'wefJDF8sfdsfSDefwqdxj9oq',
                     'scriptFile' => __DIR__ . '/index.php',
                     'scriptUrl' => '/index.php',
+                    'hostInfo' => 'https://example.test',
                 ],
             ]
-        ], $config));
+        ]);
+        FileHelper::createDirectory(Yii::getAlias('@runtime/assets'));
+        $this->view = new View(['renderers' => ['tpl' => ViewRenderer::class]]);
+        $this->app->set('view', $this->view);
     }
 
-    /**
-     * Destroys application in Yii::$app by setting it to null.
-     */
-    protected function destroyApplication()
+    #[\Override]
+    protected function tearDown(): void
     {
+        FileHelper::removeDirectory(Yii::getAlias('@runtime/assets'));
+        FileHelper::removeDirectory(Yii::getAlias('@runtime/Smarty'));
         Yii::$app = null;
         Yii::$container = new Container();
+        parent::tearDown();
     }
 
     /**
      * Asserting two strings equality ignoring line endings
      */
-    public function assertContainsWithoutLE(string $needle, string $haystack): void
+    protected function assertContainsWithoutLE(string $needle, string $haystack): void
     {
         $needle = str_replace("\r\n", "\n", $needle);
         $haystack = str_replace("\r\n", "\n", $haystack);

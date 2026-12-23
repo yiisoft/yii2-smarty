@@ -60,7 +60,7 @@ Smarty のテンプレートの構文を学ぶための最善のリソースは�
 通常のウィジェットについては、次のように関数を使うことが出来ます。
 
 ```
-{use class='@yii\grid\GridView' type='function'}
+{use class='yii\grid\GridView' type='function'}
 {GridView dataProvider=$provider}
 ```
 

@@ -6,6 +6,8 @@
  * @license https://www.yiiframework.com/license/
  */
 
+declare(strict_types=1);
+
 /**
  * @package yii2-smarty
  * @author Simon Karlen <simi.albi@gmail.com>
@@ -20,19 +22,18 @@ class DemoWidget extends Widget
     /**
      * @var bool Prevent
      */
-    public $hidden = false;
+    public bool $hidden = false;
 
     /**
      * {@inheritdoc}
      */
-    public function init()
+    #[\Override]
+    public function init(): void
     {
         parent::init();
 
         if ($this->hidden) {
-            $this->on(self::EVENT_BEFORE_RUN, function ($event) {
-                /* @var $event \yii\base\WidgetEvent */
-
+            $this->on(self::EVENT_BEFORE_RUN, static function (\yii\base\WidgetEvent $event): void {
                 $event->isValid = false;
             });
         }
@@ -41,7 +42,8 @@ class DemoWidget extends Widget
     /**
      * {@inheritdoc}
      */
-    public function run()
+    #[\Override]
+    public function run(): string
     {
         return 'test';
     }

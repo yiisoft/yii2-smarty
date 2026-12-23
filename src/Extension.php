@@ -6,9 +6,12 @@
  * @license https://www.yiiframework.com/license/
  */
 
+declare(strict_types=1);
+
 namespace yii\smarty;
 
-use Smarty;
+use Smarty\Smarty;
+use Smarty\Template;
 use Yii;
 use yii\helpers\ArrayHelper;
 use yii\helpers\StringHelper;
@@ -24,25 +27,10 @@ use yii\web\View;
  */
 class Extension
 {
-    /**
-     * @var ViewRenderer
-     */
-    protected $viewRenderer;
-    /**
-     * @var Smarty
-     */
-    protected $smarty;
-
-
-    /**
-     * @param ViewRenderer $viewRenderer
-     * @param Smarty $smarty
-     */
-    public function __construct($viewRenderer, $smarty)
-    {
-        $this->viewRenderer = $viewRenderer;
-        $smarty = $this->smarty = $smarty;
-
+    public function __construct(
+        protected ViewRenderer $viewRenderer,
+        protected Smarty $smarty,
+    ) {
         $smarty->registerPlugin('function', 'path', [$this, 'functionPath']);
         $smarty->registerPlugin('function', 'url', [$this, 'functionUrl']);
         $smarty->registerPlugin('function', 'set', [$this, 'functionSet']);
@@ -67,15 +55,16 @@ class Extension
      *
      * where route is Yii route and the rest of parameters are passed as is.
      *
-     * @param array $params
-     * @param \Smarty_Internal_Template $template
+     * @param array<string, mixed> $params
+     * @param Template $template
      *
      * @return string
      */
-    public function functionPath($params, \Smarty_Internal_Template $template)
+    public function functionPath(array $params, Template $template): string
     {
         if (!isset($params['route'])) {
             trigger_error("path: missing 'route' parameter");
+            return '';
         }
 
         array_unshift($params, $params['route']);
@@ -93,15 +82,16 @@ class Extension
      *
      * where route is Yii route and the rest of parameters are passed as is.
      *
-     * @param array $params
-     * @param \Smarty_Internal_Template $template
+     * @param array<string, mixed> $params
+     * @param Template $template
      *
      * @return string
      */
-    public function functionUrl($params, \Smarty_Internal_Template $template)
+    public function functionUrl(array $params, Template $template): string
     {
         if (!isset($params['route'])) {
-            trigger_error("path: missing 'route' parameter");
+            trigger_error("url: missing 'route' parameter");
+            return '';
         }
 
         array_unshift($params, $params['route']);
@@ -117,90 +107,45 @@ class Extension
      * {use class="app\assets\AppAsset"}
      * {use class="yii\helpers\Html"}
      * {use class='yii\widgets\ActiveForm' type='block'}
-     * {use class='@app\widgets\MyWidget' as='my_widget' type='function'}
+     * {use class='app\widgets\MyWidget' as='my_widget' type='function'}
      *
      * Supported attributes: class, as, type. Type defaults to 'static'.
      *
-     * @param $params
-     * @param \Smarty_Internal_Template $template
+     * @param array{class?: string, as?: string, type?: string, nocache?: bool} $params
      * @return string
      * @note Even though this method is public it should not be called directly.
      */
-    public function compilerUse($params, $template)
+    public function compilerUse(array $params, Smarty $smarty): string
     {
         if (!isset($params['class'])) {
             trigger_error("use: missing 'class' parameter");
+            return '';
         }
-        // Compiler plugin parameters may include quotes, so remove them
-        foreach ($params as $key => $value) {
-            $params[$key] = trim($value, '\'""');
-        }
+        // Smarty passes quoted expressions alongside boolean compiler flags such as nocache.
+        $class = trim($params['class'], "'\"");
+        $alias = isset($params['as']) ? trim($params['as'], "'\"") : StringHelper::basename($class);
+        $type = trim($params['type'] ?? 'static', "'\"");
 
-        $class = $params['class'];
-        $alias = ArrayHelper::getValue($params, 'as', StringHelper::basename($params['class']));
-        $type = ArrayHelper::getValue($params, 'type', 'static');
-
-        if (!isset($this->smarty->registered_plugins[$type][$alias])) {
-            // Register the class during compile time
-            $this->smarty->registerClass($alias, $class);
-
-            // Skip already registered block and function
-            if ($type === 'block') {
-                // Register widget tag during compile time
-                $this->viewRenderer->widgets['blocks'][$alias] = $class;
-                // Register widget tag during compile time
-                $this->smarty->registerPlugin('block', $alias, [$this->viewRenderer, '_widget_block__' . $alias]);
-            } elseif ($type === 'function') {
-                // Register widget tag during compile time
-                $this->viewRenderer->widgets['functions'][$alias] = $class;
-                // Register widget tag during compile time
-                $this->smarty->registerPlugin('function', $alias, [$this->viewRenderer, '_widget_function__' . $alias]);
-            }
+        if ($type !== 'block' && $type !== 'function') {
+            $smarty->registerClass($alias, $class);
+            return '';
         }
 
-        if ($type === 'block') {
-            // Inject code to re-register widget tag during run-time
-            return <<<PHP
-<?php
-    \$viewRenderer=\$_smarty_tpl->default_template_handler_func[0];
-    \$viewRenderer->widgets['blocks']['$alias'] = '$class';
-    try {
-        \$_smarty_tpl->registerPlugin('block', '$alias', [\$viewRenderer, '_widget_block__$alias']);
-    }
-    catch (SmartyException \$e) {
-        /* Ignore already registered exception during first execution after compilation */
-    }
-?>
-PHP;
-        } elseif ($type === 'function') {
-            // Inject code to re-register widget tag during run-time
-            return <<<PHP
-<?php
-    \$viewRenderer=\$_smarty_tpl->default_template_handler_func[0];
-    \$viewRenderer->widgets['functions']['$alias'] = '$class';
-    try {
-        \$_smarty_tpl->registerPlugin('function', '$alias', [\$viewRenderer, '_widget_function__$alias']);
-    }
-    catch (SmartyException \$e) {
-        /* Ignore already registered exception during first execution after compilation */
-    }
-?>
-PHP;
-        }
+        // Compiled templates must also work in a new request without running the compiler.
+        ViewRenderer::registerWidget($smarty, $type, $alias, $class);
+        $arguments = var_export([$type, $alias, $class], true);
 
-        return '';
+        return "<?php \\yii\\smarty\\ViewRenderer::registerWidget(\$_smarty_tpl->getSmarty(), ...$arguments); ?>";
     }
 
     /**
      * Smarty modifier plugin
      * Converts any output to void
      * @param mixed $arg
-     * @return string
      * @note Even though this method is public it should not be called directly.
      */
-    public function modifierVoid($arg)
+    public function modifierVoid(mixed $arg): void
     {
-        return;
     }
 
     /**
@@ -213,20 +158,21 @@ PHP;
      *
      * Supported attributes: title, theme, layout
      *
-     * @param $params
-     * @param \Smarty_Internal_Template $template
+     * @param array<string, mixed> $params
+     * @param Template $template
      * @note Even though this method is public it should not be called directly.
      */
-    public function functionSet($params, $template)
+    public function functionSet(array $params, Template $template): void
     {
         if (isset($params['title'])) {
-            $template->tpl_vars['this']->value->title = Yii::$app->getView()->title = ArrayHelper::remove($params, 'title');
+            $template->getTemplateVars('this')->title = $this->webView()->title = ArrayHelper::remove($params, 'title');
         }
         if (isset($params['theme'])) {
-            $template->tpl_vars['this']->value->theme = Yii::$app->getView()->theme = ArrayHelper::remove($params, 'theme');
+            $template->getTemplateVars('this')->theme = $this->webView()->theme = ArrayHelper::remove($params, 'theme');
         }
         if (isset($params['layout'])) {
-            Yii::$app->controller->layout = ArrayHelper::remove($params, 'layout');
+            $controller = Yii::$app->controller ?? throw new \yii\base\InvalidConfigException('Setting a layout requires a controller.');
+            $controller->layout = ArrayHelper::remove($params, 'layout');
         }
 
         // We must have consumed all allowed parameters now, otherwise raise error
@@ -244,15 +190,15 @@ PHP;
      * Supported attributes: any; all attributes are passed as
      * parameter array to Yii's registerMetaTag function.
      *
-     * @param $params
-     * @param \Smarty_Internal_Template $template
+     * @param array<string, mixed> $params
+     * @param Template $template
      * @note Even though this method is public it should not be called directly.
      */
-    public function functionMeta($params, $template)
+    public function functionMeta(array $params, Template $template): void
     {
-        $key = isset($params['name']) ? $params['name'] : null;
+        $key = $params['name'] ?? null;
 
-        Yii::$app->getView()->registerMetaTag($params, $key);
+        $this->webView()->registerMetaTag($params, $key);
     }
 
     /**
@@ -262,19 +208,21 @@ PHP;
      *
      * {js assign='expr' expression='function(){alert('expression');}}'}
      *
-     * @param array $params
-     * @param \Smarty_Internal_Template $template
+     * @param array<string, mixed> $params
+     * @param Template $template
      *
      * @since 2.0.9
      */
-    public function functionJs($params, \Smarty_Internal_Template $template)
+    public function functionJs(array $params, Template $template): void
     {
         if (!isset($params['expression'])) {
-            trigger_error("expression: missing 'js' parameter");
+            trigger_error("js: missing 'expression' parameter");
+            return;
         }
 
         if (!isset($params['assign'])) {
-            trigger_error("assign: missing 'js' parameter");
+            trigger_error("js: missing 'assign' parameter");
+            return;
         }
 
         $template->assign($params['assign'], new JsExpression($params['expression']));
@@ -288,16 +236,14 @@ PHP;
      *
      * Supported attributes: none.
      *
-     * @param $params
-     * @param $content
-     * @param \Smarty_Internal_Template $template
-     * @param $repeat
+     * @param array<string, mixed> $params
+     * @param Template $template
      * @note Even though this method is public it should not be called directly.
      */
-    public function blockTitle($params, $content, $template, &$repeat)
+    public function blockTitle(array $params, ?string $content, Template $template, bool &$repeat): void
     {
         if ($content !== null) {
-            Yii::$app->getView()->title = $content;
+            $this->webView()->title = $content;
         }
     }
 
@@ -312,19 +258,17 @@ PHP;
      *
      * Supported attributes: none.
      *
-     * @param $params
-     * @param $content
-     * @param \Smarty_Internal_Template $template
-     * @param $repeat
+     * @param array<string, mixed> $params
+     * @param Template $template
      * @note Even though this method is public it should not be called directly.
      */
-    public function blockDescription($params, $content, $template, &$repeat)
+    public function blockDescription(array $params, ?string $content, Template $template, bool &$repeat): void
     {
         if ($content !== null) {
             // Clean-up whitespace and newlines
             $content = preg_replace('/\s+/', ' ', trim($content));
 
-            Yii::$app->getView()->registerMetaTag([
+            $this->webView()->registerMetaTag([
                 'name' => 'description',
                 'content' => $content
             ], 'description');
@@ -342,14 +286,15 @@ PHP;
      * The position attribute is passed as text without the class prefix.
      * Default is 'POS_END'.
      *
-     * @param $params
-     * @param \Smarty_Internal_Template $template
+     * @param array<string, mixed> $params
+     * @param Template $template
      * @note Even though this method is public it should not be called directly.
      */
-    public function functionRegisterJsFile($params, $template)
+    public function functionRegisterJsFile(array $params, Template $template): void
     {
         if (!isset($params['url'])) {
             trigger_error("registerJsFile: missing 'url' parameter");
+            return;
         }
 
         $url = ArrayHelper::remove($params, 'url');
@@ -358,7 +303,7 @@ PHP;
             $params['position'] = $this->getViewConstVal($params['position'], View::POS_END);
         }
 
-        Yii::$app->getView()->registerJsFile($url, $params, $key);
+        $this->webView()->registerJsFile($url, $params, $key);
     }
 
     /**
@@ -373,19 +318,17 @@ PHP;
      * The position attribute is passed as text without the class prefix.
      * Default is 'POS_READY'.
      *
-     * @param $params
-     * @param $content
-     * @param \Smarty_Internal_Template $template
-     * @param $repeat
+     * @param array<string, mixed> $params
+     * @param Template $template
      * @note Even though this method is public it should not be called directly.
      */
-    public function blockJavaScript($params, $content, $template, &$repeat)
+    public function blockJavaScript(array $params, ?string $content, Template $template, bool &$repeat): void
     {
         if ($content !== null) {
-            $key = isset($params['key']) ? $params['key'] : null;
-            $position = isset($params['position']) ? $params['position'] : null;
+            $key = $params['key'] ?? null;
+            $position = $params['position'] ?? null;
 
-            Yii::$app->getView()->registerJs(
+            $this->webView()->registerJs(
                 $content,
                 $this->getViewConstVal($position, View::POS_READY),
                 $key
@@ -402,20 +345,21 @@ PHP;
      * Supported attributes: url, key, depends and valid HTML attributes for the link tag.
      * Refer to Yii documentation for details.
      *
-     * @param $params
-     * @param \Smarty_Internal_Template $template
+     * @param array<string, mixed> $params
+     * @param Template $template
      * @note Even though this method is public it should not be called directly.
      */
-    public function functionRegisterCssFile($params, $template)
+    public function functionRegisterCssFile(array $params, Template $template): void
     {
         if (!isset($params['url'])) {
             trigger_error("registerCssFile: missing 'url' parameter");
+            return;
         }
 
         $url = ArrayHelper::remove($params, 'url');
         $key = ArrayHelper::remove($params, 'key', null);
 
-        Yii::$app->getView()->registerCssFile($url, $params, $key);
+        $this->webView()->registerCssFile($url, $params, $key);
     }
 
     /**
@@ -432,18 +376,16 @@ PHP;
      * Supported attributes: key and valid HTML attributes for the style tag.
      * Refer to Yii documentation for details.
      *
-     * @param $params
-     * @param $content
-     * @param \Smarty_Internal_Template $template
-     * @param $repeat
+     * @param array<string, mixed> $params
+     * @param Template $template
      * @note Even though this method is public it should not be called directly.
      */
-    public function blockCss($params, $content, $template, &$repeat)
+    public function blockCss(array $params, ?string $content, Template $template, bool &$repeat): void
     {
         if ($content !== null) {
-            $key = isset($params['key']) ? $params['key'] : null;
+            $key = $params['key'] ?? null;
 
-            Yii::$app->getView()->registerCss($content, $params, $key);
+            $this->webView()->registerCss($content, $params, $key);
         }
     }
 
@@ -451,18 +393,24 @@ PHP;
      * Helper function to convert a textual constant identifier to a View class
      * integer constant value.
      *
-     * @param string $string Constant identifier name
+     * @param string|null $string Constant identifier name
      * @param int $default Default value
      * @return mixed
      */
-    protected function getViewConstVal($string, $default)
+    protected function getViewConstVal(?string $string, int $default): mixed
     {
-        try {
-            $val = @constant('\yii\web\View::' . $string);
-        } catch (\Exception $e) {
-        } catch (\Throwable $e) {
+        $constant = View::class . '::' . $string;
+
+        return defined($constant) ? constant($constant) : $default;
+    }
+
+    private function webView(): View
+    {
+        $view = Yii::$app?->getView();
+        if (!$view instanceof View) {
+            throw new \yii\base\InvalidConfigException('This Smarty tag requires a web view.');
         }
 
-        return isset($val) ? $val : $default;
+        return $view;
     }
 }
