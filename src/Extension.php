@@ -107,7 +107,7 @@ class Extension
      * {use class="app\assets\AppAsset"}
      * {use class="yii\helpers\Html"}
      * {use class='yii\widgets\ActiveForm' type='block'}
-     * {use class='@app\widgets\MyWidget' as='my_widget' type='function'}
+     * {use class='app\widgets\MyWidget' as='my_widget' type='function'}
      *
      * Supported attributes: class, as, type. Type defaults to 'static'.
      *

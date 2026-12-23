@@ -60,7 +60,7 @@ Extension helps using widgets in convenient way converting their syntax to funct
 function could be used like the following:
 
 ```
-{use class='@yii\grid\GridView' type='function'}
+{use class='yii\grid\GridView' type='function'}
 {GridView dataProvider=$provider}
 ```
 
