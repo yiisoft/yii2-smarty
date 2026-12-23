@@ -136,9 +136,13 @@ final class ViewRendererTest extends TestCase
         $this->app->controller = new Controller('site', $this->app);
 
         $renderer = new ViewRenderer(['pluginDirs' => ['@app/plugins', '//shared', '/site', 'local']]);
+        $basePath = str_replace('\\', '/', __DIR__);
         self::assertSame([
-            __DIR__ . '/plugins', __DIR__ . '/views/shared', __DIR__ . '/views/site', __DIR__ . '/views/local',
-        ], $renderer->pluginDirs);
+            $basePath . '/plugins',
+            $basePath . '/views/shared',
+            $basePath . '/views/site',
+            $basePath . '/views/local',
+        ], str_replace('\\', '/', $renderer->pluginDirs));
         self::assertSame('ELLA', $renderer->render($this->view, 'string:{$name|shout}', ['name' => 'Ella']));
     }
 
